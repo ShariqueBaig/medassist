@@ -1,0 +1,89 @@
+import { post } from './api.js';
+import { h, icon, toast } from './dom.js';
+import { t, speechLang } from './i18n.js';
+
+/** Intake chat. State lives outside the page view, so moving between tabs keeps the conversation. */
+export function createChat({ aiEnabled, onBook }) {
+    let triageId = null;
+    let waiting = false;
+    let voice = false;
+    let recognition = null;
+
+    const log = h('div', { class: 'messages', 'aria-live': 'polite' });
+    const input = h('input', { type: 'text', maxlength: 1000, 'aria-label': t('chat_place'), placeholder: t('chat_place'), autocomplete: 'off', dir: 'auto' });
+    const send = h('button', { class: 'btn primary', type: 'submit' }, t('send'));
+    const mic = h('button', { class: 'btn icon-btn', type: 'button', 'aria-label': t('speak'), title: t('speech_note'), onclick: listen }, icon('mic'));
+    const voiceBtn = h('button', { class: 'btn quiet', type: 'button', 'aria-pressed': 'false', onclick: () => {
+        voice = !voice;
+        voiceBtn.setAttribute('aria-pressed', String(voice));
+        voiceBtn.replaceChildren(icon('sound'), t(voice ? 'voice_on' : 'voice_off'));
+        if (!voice) hush();
+    } }, icon('sound'), t('voice_off'));
+    const idle = h('video', { src: '/media/avatar-idle.mp4', poster: '/media/avatar.jpg', loop: true, muted: true, playsinline: true, autoplay: true, 'aria-hidden': 'true' });
+    const talking = h('video', { class: 'talking', src: '/media/avatar-talking.mp4', loop: true, muted: true, playsinline: true, preload: 'none', 'aria-hidden': 'true' });
+    const avatar = h('div', { class: 'avatar' }, idle, talking);
+
+    function hush() { window.speechSynthesis?.cancel(); avatar.classList.remove('speaking'); talking.pause(); }
+    function say(text) {
+        if (!voice || !window.speechSynthesis) return;
+        hush();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = /[\u0600-\u06FF]/.test(text) ? 'ur-PK' : 'en-US';
+        const match = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith(u.lang.slice(0, 2)));
+        if (match) u.voice = match;
+        u.onstart = () => { avatar.classList.add('speaking'); talking.play().catch(() => {}); };
+        u.onend = u.onerror = () => { avatar.classList.remove('speaking'); talking.pause(); };
+        speechSynthesis.speak(u);
+    }
+    function add(role, text, extra) {
+        const el = h('div', { class: `msg ${role}`, dir: 'auto' }, text, extra);
+        log.append(el);
+        log.scrollTop = log.scrollHeight;
+        return el;
+    }
+    async function submit(e) {
+        e?.preventDefault();
+        const message = input.value.trim();
+        if (!message || waiting) return;
+        waiting = send.disabled = true;
+        input.value = '';
+        add('user', message);
+        const dots = add('assistant pending', t('thinking'));
+        try {
+            const out = await post('/triage', { message, triage_id: triageId });
+            triageId = out.triage_id;
+            add(out.urgent ? 'assistant alert' : 'assistant', out.reply, out.urgent
+                ? h('a', { class: 'btn danger', href: 'tel:1122' }, icon('phone'), t('call_1122'))
+                : out.ready && h('button', { class: 'btn primary', type: 'button', onclick: () => onBook({ specialty: out.specialty, triageId }) }, t('book_with', { s: t(out.specialty) })));
+            say(out.reply);
+        } catch (err) {
+            input.value = message;
+            toast(err.message, 'error');
+        } finally {
+            dots.remove();
+            waiting = send.disabled = false;
+            input.focus();
+        }
+    }
+    function listen() {
+        const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Rec) return toast(t('no_speech'), 'error');
+        if (recognition) return recognition.stop();
+        hush();
+        recognition = new Rec();
+        recognition.lang = speechLang();
+        recognition.onstart = () => { mic.classList.add('on'); input.placeholder = t('listening'); };
+        recognition.onresult = (e) => { input.value = e.results[0][0].transcript; submit(); };
+        recognition.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') toast(t('no_speech'), 'error'); };
+        recognition.onend = () => { recognition = null; mic.classList.remove('on'); input.placeholder = t('chat_place'); };
+        recognition.start();
+    }
+    function reset() { triageId = null; hush(); log.replaceChildren(); add('assistant', t('chat_intro')); }
+
+    const el = h('section', { class: 'chat' },
+        h('div', { class: 'chat-side' }, avatar, h('div', { class: 'row' }, voiceBtn, h('button', { class: 'btn quiet', type: 'button', onclick: () => { if (!waiting) reset(); } }, t('new_chat'))),
+            h('p', { class: 'fine' }, t(aiEnabled ? 'chat_ai' : 'chat_rules'))),
+        h('div', { class: 'card chat-main' }, log, h('form', { class: 'chat-form', onsubmit: submit }, mic, input, send)));
+    reset();
+    return { el, stop() { hush(); recognition?.abort(); }, focus: () => { input.focus(); idle.play().catch(() => {}); log.scrollTop = log.scrollHeight; } };
+}

@@ -1,16 +1,13 @@
-version: '3.8'
-
+# Local demo: http://localhost:3000
 services:
   medassist:
     build: .
-    ports:
-      - "3000:3000"
-    volumes:
-      # Persist SQLite database
-      - medassist_data:/app/data
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: ["medassist_v3:/app/data"]
     environment:
-      - NODE_ENV=production
+      DEMO_MODE: "1"
+      COOKIE_SECURE: "0" # plain http on this computer only
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     restart: unless-stopped
-
 volumes:
-  medassist_data:
+  medassist_v3:

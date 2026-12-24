@@ -1,0 +1,73 @@
+# MedAssist
+
+A telemedicine demo in English and Urdu. Patients describe symptoms, book the right doctor and have a video visit. Doctors get an intake summary, write prescriptions and share notes.
+
+![Patient home](docs/images/home.png)
+
+> **A demonstration, not a medical service.** All people in the demo are fictional. Do not enter real health information.
+
+I first built MedAssist as an intern at Zetsol in January 2026. Version 3 is a rebuild focused on security: [what was wrong and how it was fixed](docs/SECURITY.md).
+
+## Features
+
+**Patients**
+- Intake chat with optional voice, which suggests a specialty and shows an emergency notice for danger signs
+- Booking, rescheduling and cancelling, with a reminder while the app is open
+- Audio and video calls
+- Prescriptions, refill requests and visit notes
+- A log of who opened their record, and a download of their data
+
+**Doctors**
+- Today's visits and refill requests
+- Allergies, conditions, intake summary and full chat in one view
+- Optional call transcript and suggested questions
+- Prescribing with an allergy-name warning, and visit notes
+
+![Doctor view](docs/images/doctor.png)
+
+## Run it
+
+Needs Node.js 22.9 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Open http://localhost:3000 and choose a demo person. To try a call, sign in as Ahmed Raza in one browser and Dr. Fatima Rizwan in another (or a private window).
+
+Or with Docker: `docker compose up --build`
+
+**AI is optional.** Without a key the chat follows fixed questions and sends nothing out. To use Gemini, copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    B[Browser] -- "session cookie, JSON" --> A[Express API]
+    B -- "call signals" --> S[Socket.IO]
+    B <-. "WebRTC audio and video" .-> B2[Other browser]
+    A --> D[(SQLite)]
+    S --> D
+    A -- "contact details removed" --> G[Gemini, optional]
+```
+
+| Path | Contents |
+|---|---|
+| `server/app.js` | API routes and access rules |
+| `server/sockets.js` | Who may join a call, and saving transcripts |
+| `server/lib/` | Database, sessions, AI, emergency rules, demo data |
+| `public/` | Interface in plain JavaScript modules, no build step |
+| `tests/` | API, access control, calls, AI and database tests |
+
+## Tests
+
+```bash
+npm test
+```
+
+They cover access between accounts, double booking, sessions, bad input, call privacy, emergency phrases and bad AI output.
+
+## Put it online
+
+`render.yaml` sets up a free public demo on Render that resets every day. For a non-demo install, set `NODE_ENV=production`, use HTTPS and add doctors with `npm run add-doctor`. Read the [known limits](docs/SECURITY.md#known-limits) first.

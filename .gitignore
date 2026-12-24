@@ -44,3 +44,7 @@ data/medassist.db
 *.zip
 *.tar
 DOCKER_README.md
+
+*.bak
+*.db.tmp
+config.bat

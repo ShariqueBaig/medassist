@@ -1,0 +1,13 @@
+# Public demo on render.com: New > Blueprint > choose this repo.
+services:
+  - type: web
+    name: medassist-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - { key: DEMO_MODE, value: "1" }
+      - { key: DEMO_RESET_HOURS, value: "24" }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: AI_DAILY_LIMIT, value: "200" }
+      - { key: GEMINI_API_KEY, sync: false } # optional; enter it in the dashboard, never here

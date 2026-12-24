@@ -1,23 +1,12 @@
-# Use Node.js LTS image
-FROM node:20-alpine
-
-# Set working directory
+FROM node:24-alpine
+ENV NODE_ENV=production
 WORKDIR /app
-
-# Copy package files first (for better caching)
 COPY package*.json ./
-
-# Install dependencies
-RUN npm ci --only=production
-
-# Copy rest of the application
-COPY . .
-
-# Create data directory for SQLite database
-RUN mkdir -p /app/data
-
-# Expose the port the app runs on
+RUN npm ci --omit=dev && npm cache clean --force
+COPY server ./server
+COPY public ./public
+RUN mkdir data && chown node:node data
+USER node
 EXPOSE 3000
-
-# Start the server
-CMD ["npm", "start"]
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/api/health" || exit 1
+CMD ["node", "server/index.js"]

@@ -1,13 +1,21 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="en">
 <head>
-    <meta http-equiv="refresh" content="0; url=/login.html">
-    <title>Redirecting...</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0a62c9">
+    <meta name="description" content="MedAssist: describe symptoms, book a doctor and have an online visit. A demonstration, not a medical service.">
+    <title>MedAssist</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" href="/media/icon-192.png">
+    <link rel="apple-touch-icon" href="/media/icon-192.png">
+    <link rel="stylesheet" href="/css/app.css">
 </head>
-
 <body>
-    <p>Redirecting to <a href="/login.html">login page</a>...</p>
+    <div id="app"><p class="loading">Loading…</p></div>
+    <div id="toasts" role="status" aria-live="polite"></div>
+    <noscript>MedAssist needs JavaScript.</noscript>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/main.js"></script>
 </body>
-
 </html>

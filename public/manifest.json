@@ -1,24 +1,13 @@
 {
-    "name": "MedAssist AI",
-    "short_name": "MedAssist",
-    "description": "Your AI-Powered Virtual Health Assistant",
-    "start_url": "/login.html",
-    "display": "standalone",
-    "background_color": "#0f172a",
-    "theme_color": "#38bdf8",
-    "orientation": "portrait",
-    "icons": [
-        {
-            "src": "/assets/icon-192.png",
-            "sizes": "192x192",
-            "type": "image/png",
-            "purpose": "any maskable"
-        },
-        {
-            "src": "/assets/icon-512.png",
-            "sizes": "512x512",
-            "type": "image/png",
-            "purpose": "any maskable"
-        }
-    ]
+  "name": "MedAssist",
+  "short_name": "MedAssist",
+  "description": "Describe symptoms, book a doctor and have an online visit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0a62c9",
+  "icons": [
+    { "src": "/media/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/media/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
 }

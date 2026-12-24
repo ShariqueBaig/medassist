@@ -1,7 +1,5 @@
-node_modules
-npm-debug.log
-.git
-.gitignore
-*.md
-.env
-data/*.db
+*
+!package.json
+!package-lock.json
+!server
+!public
