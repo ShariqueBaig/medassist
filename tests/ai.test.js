@@ -59,12 +59,36 @@ test('when the AI fails it says so and never invents a scripted question', async
     assert.equal(await off.triage(said('cough')), null);
     assert.ok((await off.triage(said('I have chest pain'))).urgent, 'the emergency warning works without AI');
 });
-test('a passing fault is retried once, a refused key is not', async () => {
-    for (const [status, calls] of [[503, 2], [429, 2], [403, 1]]) {
-        let n = 0;
-        await createAi(CONFIG, async () => { n += 1; return { ok: false, status }; }).triage(said('cough'));
-        assert.equal(n, calls, String(status));
-    }
+test('an overloaded model falls back to the backup, a refused key does not', async () => {
+    const good = { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"reply":"When did it start?","specialty":"unknown","ready":false,"urgent":false}' }] } }] }) };
+    const run = async (answers) => {
+        const models = [];
+        const ai = createAi({ ...CONFIG, geminiBackupModel: 'backup' }, async (url) => { models.push(url.match(/models\/([^:]+)/)[1]); return answers[models.length - 1]; });
+        return [models, await ai.triage(said('cough'))];
+    };
+    const down = { ok: false, status: 503 };
+    let [models, out] = await run([down, good]);
+    assert.deepEqual(models, ['test-model', 'backup']);
+    assert.equal(out.reply, 'When did it start?');
+    [models, out] = await run([down, down, down]);
+    assert.deepEqual([models.length, out], [3, null]);
+    [models, out] = await run([{ ok: false, status: 403 }]);
+    assert.deepEqual([models.length, out], [1, null]);
+});
+test('the reply language is stated each turn', async () => {
+    const { f, calls } = fake({ reply: 'ok', specialty: 'unknown', ready: false, urgent: false });
+    const ai = createAi(CONFIG, f);
+    await ai.triage(said('itchy rash'));
+    await ai.triage(said('مجھے کھانسی ہے'));
+    const rule = (i) => calls[i].body.systemInstruction.parts[0].text;
+    assert.match(rule(0), /reply only in English/);
+    assert.match(rule(1), /Reply only in Urdu script/);
+});
+test('booking is not offered while a question is still open', async () => {
+    const ask = (reply) => createAi(CONFIG, fake({ reply, specialty: 'Dermatologist', ready: true, urgent: false }).f).triage(said('rash'));
+    assert.equal((await ask('Any other illness?')).ready, false);
+    assert.equal((await ask('کوئی اور بیماری ہے؟')).ready, false);
+    assert.equal((await ask('A dermatologist can help.')).ready, true);
 });
 test('without a model the summary is only the patient\'s own words', async () => {
     const ai = createAi({ ...CONFIG, geminiKey: '' });
