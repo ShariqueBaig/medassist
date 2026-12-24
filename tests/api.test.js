@@ -217,6 +217,17 @@ test('password guessing is slowed down', async () => {
     assert.equal(tries[8], 429);
 });
 
+test('behind a proxy, a changing port does not reset the password limit', async () => {
+    const proxied = await start({ env: { TRUST_PROXY: '1' } });
+    try {
+        const codes = [];
+        for (let i = 0; i < 9; i++) {
+            codes.push((await proxied.client().call('POST', '/api/login', { email: 'x@example.com', password: 'nope' }, { 'x-forwarded-for': `203.0.113.9:${4000 + i}` })).status);
+        }
+        assert.equal(codes[8], 429);
+    } finally { await proxied.stop(); }
+});
+
 test('production mode has no demo people and marks cookies secure', async () => {
     const prod = await start({ env: { NODE_ENV: 'production', DEMO_MODE: '0' } });
     try {

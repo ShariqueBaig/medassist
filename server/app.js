@@ -25,6 +25,12 @@ const wrap = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, re
     if (out !== undefined && !res.headersSent) res.json(out);
 }).catch(next);
 
+/** Visitor address for rate limits. Azure writes it as 'ip:port', and the port changes on every connection. */
+function visitor(req) {
+    const ip = req.ip || '';
+    return ip.replace(/^\[(.+)\]:\d+$/, '$1').replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1');
+}
+
 function sameOrigin(req) {
     const { origin, host } = req.headers;
     if (!origin) return true;
@@ -83,8 +89,9 @@ function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () =>
         const role = req.body.role === 'doctor' ? 'doctor' : 'patient';
         const email = text(req.body, 'email', { required: true, label: 'Email' }).toLowerCase();
         const password = text(req.body, 'password', { required: true, label: 'Password' });
-        const key = `${role}:${email}:${req.ip}`;
-        if (!loginByIp.take(req.ip) || !loginByAccount.take(key)) fail(429, 'Too many attempts. Try again in 15 minutes.');
+        const ip = visitor(req);
+        const key = `${role}:${email}:${ip}`;
+        if (!loginByIp.take(ip) || !loginByAccount.take(key)) fail(429, 'Too many attempts. Try again in 15 minutes.');
         const userId = await auth.checkPassword(role, email, password);
         if (!userId) fail(401, 'Wrong email or password.');
         loginByAccount.clear(key);
@@ -107,7 +114,7 @@ function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () =>
     };
 
     api.post('/register', wrap(async (req, res) => {
-        if (!signupByIp.take(req.ip)) fail(429, 'Too many new accounts from this network. Try later.');
+        if (!signupByIp.take(visitor(req))) fail(429, 'Too many new accounts from this network. Try later.');
         const name = text(req.body, 'full_name', { required: true, max: 80, label: 'Name' });
         const email = text(req.body, 'email', { required: true, max: 120, label: 'Email' }).toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email.');

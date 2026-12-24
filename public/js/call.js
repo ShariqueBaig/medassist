@@ -3,7 +3,7 @@ import { t, speechLang } from './i18n.js';
 
 /** One live connection per page. Handles calls for both roles; the server decides who may join which call. */
 export function createCalls({ me, onTranscript = () => {}, onChange = () => {} }) {
-    const socket = window.io({ transports: ['websocket', 'polling'] });
+    const socket = window.io({ transports: ['websocket', 'polling'], tryAllTransports: true });
     let call = null; // { id, video, pc, stream, waitingIce, recognition }
     let ringing = null;
 
