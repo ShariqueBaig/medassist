@@ -13,7 +13,7 @@ I first built MedAssist as an intern at Zetsol in January 2026. Version 3 is a r
 ## Features
 
 **Patients**
-- Intake chat with optional voice, which suggests a specialty and shows an emergency notice for danger signs
+- AI intake chat (Gemini) with optional voice, which asks follow-up questions and suggests a specialty. Fixed rules show an emergency notice for danger signs
 - Booking, rescheduling and cancelling, with a reminder while the app is open
 - Audio and video calls
 - Prescriptions, refill requests and visit notes
@@ -40,7 +40,7 @@ Open http://localhost:3000 and choose a demo person. To try a call, sign in as A
 
 Or with Docker: `docker compose up --build`
 
-**AI is optional.** Without a key the chat follows fixed questions and sends nothing out. To use Gemini, copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
+**The intake chat needs a Gemini key.** Copy `.env.example` to `.env` and set `GEMINI_API_KEY`. Without one the chat says it is unavailable and offers booking. Everything else still works.
 
 ## How it works
 
@@ -51,7 +51,7 @@ flowchart LR
     B <-. "WebRTC audio and video" .-> B2[Other browser]
     A --> D[(SQLite)]
     S --> D
-    A -- "contact details removed" --> G[Gemini, optional]
+    A -- "contact details removed" --> G[Gemini]
 ```
 
 | Path | Contents |

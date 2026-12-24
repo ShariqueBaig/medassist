@@ -2,6 +2,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { start } = require('./helpers');
+const { createAi } = require('../server/lib/ai');
 
 let s;
 before(async () => { s = await start(); });
@@ -188,6 +189,17 @@ test('writes from another site or without JSON are refused', async () => {
     assert.equal((await c.call('POST', '/api/logout', undefined, { 'content-type': 'text/plain' })).status, 415);
     const res = await fetch(`${s.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
     assert.equal(res.status, 400);
+});
+
+test('without AI the chat says it is unavailable, and booking still works', async () => {
+    const off = await start({ ai: createAi({ geminiKey: '' }) });
+    try {
+        const c = await off.as('patient', 'kamran.shah');
+        const r = await c.post('/api/triage', { message: 'I have a cough' });
+        assert.deepEqual([r.status, r.body.ai_unavailable], [503, true]);
+        assert.equal((await c.post('/api/triage', { message: 'I have chest pain' })).body.urgent, true);
+        assert.equal((await c.post('/api/my/appointments', { doctor_id: 1, starts_at: await off.freeSlot(c, 1) })).status, 201);
+    } finally { await off.stop(); }
 });
 
 test('odd input gets a clear refusal, not a crash', async () => {

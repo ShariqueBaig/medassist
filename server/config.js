@@ -16,7 +16,7 @@ function loadConfig(env = process.env) {
         sessionHours: 12,
         timeZone: env.CLINIC_TZ || 'Asia/Karachi',
         geminiKey: (env.GEMINI_API_KEY || '').trim(),
-        geminiModel: env.GEMINI_MODEL || 'gemini-flash-lite-latest',
+        geminiModel: env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
         aiDailyLimit: Number(env.AI_DAILY_LIMIT) || 500,
         turn: env.TURN_URL
             ? { urls: env.TURN_URL, username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL }

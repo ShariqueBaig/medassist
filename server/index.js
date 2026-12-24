@@ -6,7 +6,7 @@ const config = loadConfig();
 createServer(config).then(({ server, db, io }) => {
     server.listen(config.port, () => {
         console.log(`MedAssist is running at http://localhost:${config.port}`);
-        console.log(`AI: ${config.geminiKey ? config.geminiModel : 'offline rules (set GEMINI_API_KEY to use Gemini)'}`);
+        console.log(`AI: ${config.geminiKey ? config.geminiModel : 'off, so the intake chat is unavailable. Set GEMINI_API_KEY.'}`);
         if (config.demo) console.log('Demo mode: fictional data, demo logins shown on the sign-in page.');
         else if (!db.get('SELECT id FROM doctors LIMIT 1')) console.log('No doctors yet. Add one with: npm run add-doctor');
     });

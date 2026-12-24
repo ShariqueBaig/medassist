@@ -1,5 +1,5 @@
 'use strict';
-/** Fixed rules used before, and instead of, a model: emergencies, specialty matching and an offline question flow. */
+/** Emergency phrases are fixed rules, so the warning never depends on an AI service. */
 
 const SPECIALTIES = ['General Physician', 'Cardiologist', 'Dermatologist', 'Pediatrician', 'Neurologist'];
 
@@ -27,19 +27,7 @@ function isEmergency(text) {
     });
 }
 
-const KEYWORDS = [
-    ['Pediatrician', /\b(my|the) (baby|infant|toddler|child|son|daughter|kid)\b|newborn|bach(a|ay|i)\b|بچ(ہ|ے|ی)|نومولود/i],
-    ['Dermatologist', /skin|rash|itch|acne|eczema|mole\b|kharish|jild|جلد|خارش|دانے/i],
-    ['Cardiologist', /heart|palpitation|blood pressure|\bbp\b|dil (ki|ka|mein)|دل|بلڈ پریشر/i],
-    ['Neurologist', /migraine|numb|tingling|dizz|tremor|memory|chakkar|sun hona|چکر|مائگرین|سن ہو/i],
-];
-const matchSpecialty = (text) => (KEYWORDS.find(([, re]) => re.test(text)) || ['General Physician'])[0];
-
 const isUrdu = (text) => /[\u0600-\u06FF]/.test(text);
-const SPECIALTY_UR = {
-    'General Physician': 'جنرل فزیشن', Cardiologist: 'ماہرِ امراضِ قلب', Dermatologist: 'ماہرِ امراضِ جلد',
-    Pediatrician: 'ماہرِ اطفال', Neurologist: 'ماہرِ امراضِ اعصاب',
-};
 
 const EMERGENCY = {
     en: 'This could be an emergency. Please call 1122 now or go to the nearest emergency department, and do not wait for an online appointment. If you can, ask someone to stay with you.',
@@ -47,31 +35,4 @@ const EMERGENCY = {
 };
 const emergencyReply = (text) => EMERGENCY[isUrdu(text) ? 'ur' : 'en'];
 
-const QUESTIONS = {
-    en: ['How long have you had this?', 'On a scale of 1 to 10, how bad is it right now?',
-        'Do you have any other symptoms, or take any medicine for this?'],
-    ur: ['یہ تکلیف کب سے ہے؟', '1 سے 10 کے پیمانے پر، اس وقت تکلیف کتنی ہے؟',
-        'کیا کوئی اور علامات ہیں، یا آپ اس کے لیے کوئی دوا لے رہے ہیں؟'],
-};
-const GREETING = /^\s*(hi|hello|hey|salam|assalam[\w\s-]*|السلام علیکم|ہیلو)[\s!.،۔]*$/i;
-
-/** Offline flow: three questions, then a specialty. Returns the same shape as the model path. */
-function ruleReply(messages) {
-    const said = messages.filter((m) => m.role === 'user' && !GREETING.test(m.text));
-    const last = messages[messages.length - 1].text;
-    const lang = isUrdu(last) ? 'ur' : 'en';
-    if (!said.length) {
-        return { reply: lang === 'ur' ? 'وعلیکم السلام۔ آج آپ کو کیا تکلیف ہے؟' : 'Hello. What is troubling you today?', specialty: null, ready: false };
-    }
-    if (said.length <= 3) return { reply: QUESTIONS[lang][said.length - 1], specialty: null, ready: false };
-    const specialty = matchSpecialty(said.map((m) => m.text).join('\n'));
-    return {
-        reply: lang === 'ur'
-            ? `شکریہ۔ آپ کی بتائی ہوئی علامات کے لیے ${SPECIALTY_UR[specialty]} مناسب رہیں گے۔ آپ نیچے وقت منتخب کر سکتے ہیں۔`
-            : `Thank you. Based on what you described, a ${specialty} is a good place to start. You can choose a time below.`,
-        specialty,
-        ready: true,
-    };
-}
-
-module.exports = { SPECIALTIES, isEmergency, emergencyReply, matchSpecialty, ruleReply };
+module.exports = { SPECIALTIES, isEmergency, emergencyReply };

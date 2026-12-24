@@ -58,7 +58,7 @@ export function createChat({ aiEnabled, onBook }) {
             say(out.reply);
         } catch (err) {
             input.value = message;
-            toast(err.message, 'error');
+            if (err.body?.ai_unavailable) unavailable(); else toast(err.message, 'error');
         } finally {
             dots.remove();
             waiting = send.disabled = false;
@@ -78,11 +78,19 @@ export function createChat({ aiEnabled, onBook }) {
         recognition.onend = () => { recognition = null; mic.classList.remove('on'); input.placeholder = t('chat_place'); };
         recognition.start();
     }
-    function reset() { triageId = null; hush(); log.replaceChildren(); add('assistant', t('chat_intro')); }
+    function unavailable() {
+        add('assistant', t('chat_off'), h('button', { class: 'btn primary', type: 'button', onclick: () => onBook({ triageId }) }, t('book')));
+    }
+    function reset() {
+        triageId = null;
+        hush();
+        log.replaceChildren();
+        if (aiEnabled) add('assistant', t('chat_intro')); else unavailable();
+    }
 
     const el = h('section', { class: 'chat' },
         h('div', { class: 'chat-side' }, avatar, h('div', { class: 'row' }, voiceBtn, h('button', { class: 'btn quiet', type: 'button', onclick: () => { if (!waiting) reset(); } }, t('new_chat'))),
-            h('p', { class: 'fine' }, t(aiEnabled ? 'chat_ai' : 'chat_rules'))),
+            aiEnabled && h('p', { class: 'fine' }, t('chat_ai'))),
         h('div', { class: 'card chat-main' }, log, h('form', { class: 'chat-form', onsubmit: submit }, mic, input, send)));
     reset();
     return { el, stop() { hush(); recognition?.abort(); }, focus: () => { input.focus(); idle.play().catch(() => {}); log.scrollTop = log.scrollHeight; } };

@@ -198,6 +198,7 @@ function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () =>
         if (messages.length >= 40) fail(400, 'This conversation is full. Please start a new one or book a doctor.');
         messages.push({ role: 'user', text: message });
         const out = await ai.triage(messages);
+        if (!out) fail(503, 'The AI assistant is not available right now. You can still book a doctor.', { ai_unavailable: true });
         messages.push({ role: 'assistant', text: out.reply });
         let triageId = row && row.id;
         if (row) {

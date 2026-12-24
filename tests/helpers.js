@@ -1,10 +1,14 @@
 'use strict';
 const { loadConfig } = require('../server/config');
 const { createServer } = require('../server/create');
+const { createAi } = require('../server/lib/ai');
 
-async function start({ env = {}, ai } = {}) {
+/** Stands in for Gemini, so tests are free and repeatable. */
+const fakeGemini = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: 'When did it start?', specialty: 'unknown', ready: false, urgent: false }) }] } }] }) });
+
+async function start({ env = {}, ai = createAi({ geminiKey: 'test', geminiModel: 'test', aiDailyLimit: 1000 }, fakeGemini) } = {}) {
     const config = { ...loadConfig({ DEMO_MODE: '1', ...env }), dataFile: null };
-    const made = await createServer(config, ai ? { ai } : {});
+    const made = await createServer(config, { ai });
     await new Promise((r) => made.server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${made.server.address().port}`;
     const client = () => {
