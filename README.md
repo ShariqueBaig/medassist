@@ -2,6 +2,8 @@
 
 A telemedicine demo in English and Urdu. Patients describe symptoms, book the right doctor and have a video visit. Doctors get an intake summary, write prescriptions and share notes.
 
+**[Try the live demo](https://medassist-sharique.azurewebsites.net)** (choose a demo person; the first load can take a minute)
+
 ![Patient home](docs/images/home.png)
 
 > **A demonstration, not a medical service.** All people in the demo are fictional. Do not enter real health information.
@@ -70,4 +72,11 @@ They cover access between accounts, double booking, sessions, bad input, call pr
 
 ## Put it online
 
-`render.yaml` sets up a free public demo on Render that resets every day. For a non-demo install, set `NODE_ENV=production`, use HTTPS and add doctors with `npm run add-doctor`. Read the [known limits](docs/SECURITY.md#known-limits) first.
+The live demo runs on Azure App Service's free Linux plan (F1) with Node 24:
+
+- startup command `node server/index.js`, web sockets on, HTTPS only
+- settings `NODE_ENV=production`, `DEMO_MODE=1`, `DEMO_RESET_HOURS=24`, `TRUST_PROXY=1`, `DATA_FILE=/tmp/medassist.db`
+
+Demo data is temporary on purpose. `render.yaml` does the same on Render, which asks for a payment card even on its free plan.
+
+For a non-demo install, leave `DEMO_MODE` at 0, use a lasting `DATA_FILE` and add doctors with `npm run add-doctor`. Read the [known limits](docs/SECURITY.md#known-limits) first.
