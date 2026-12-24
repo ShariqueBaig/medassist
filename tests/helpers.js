@@ -30,7 +30,8 @@ async function start({ env = {}, ai } = {}) {
         return c;
     };
     const freeSlot = async (c, doctorId, skip = 0) => {
-        for (let d = 1; d < 30; d++) {
+        // Two weeks out: the demo's own visits are in the next few days and move with the time of day.
+        for (let d = 14; d < 40; d++) {
             const date = new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
             const free = (await c.get(`/api/doctors/${doctorId}/slots?date=${date}`)).body.slots.filter((s) => s.free);
             if (free.length > skip) return `${date}T${free[skip].time}`;
