@@ -20,6 +20,9 @@ test('the greeting is spoken in both languages, and repeats are free', async () 
     for (const lang of ['en', 'ur', 'en']) assert.equal((await p.post('/api/speech', { lang })).status, 200);
     assert.deepEqual(said.map((x) => x.text), [INTRO.en, INTRO.ur]);
     assert.deepEqual(said.map((x) => x.voice.slice(0, 5)), ['en-US', 'ur-PK']);
+    // The words on screen are kept in the browser code, so check that both copies match.
+    const i18n = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8');
+    assert.ok(i18n.includes(INTRO.en) && i18n.includes(INTRO.ur));
     await s.stop();
 });
 test('it reads the last reply only, never text sent by the browser', async () => {
@@ -56,12 +59,25 @@ test('without a voice service, or when it fails, the app says so and can recover
     assert.ok(await flaky.say('Hello'));
     assert.equal(await createSpeech({ speechRegion: 'eastasia', speechResourceId: '/x' }, { env: {} }).say('Hello'), null);
 });
-test('the spoken greeting matches the one on screen, and the mouth set covers every shape', () => {
-    const file = (...p) => fs.readFileSync(path.join(__dirname, '..', 'public', ...p), 'utf8');
-    const i18n = file('js', 'i18n.js');
-    assert.ok(i18n.includes(INTRO.en) && i18n.includes(INTRO.ur));
-    const m = JSON.parse(file('media', 'mouths.json'));
-    assert.equal(m.visemes.length, 22);
-    assert.ok(m.visemes.every((n) => m.feat[n]));
-    assert.ok(m.head.length === 192 && m.head.every((t) => t.length === 4));
+test('talking footage: phrases split at pauses, and any phrase length can be covered', async () => {
+    // The browser modules are plain JavaScript, so the two pure functions can be loaded without a page.
+    const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'face.js'), 'utf8').replace(/^import .*$/gm, '');
+    const { phrasesOf, chooseSpan } = await import(`data:text/javascript,${encodeURIComponent(src)}`);
+    assert.deepEqual(phrasesOf([[0, 0], [100, 5], [300, 0], [350, 6], [900, 0], [1400, 2]], 1700), [[100, 900], [1400, 1700]]);
+    const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'media', 'talk.json'), 'utf8'));
+    assert.equal(data.head.length, 384);
+    for (let left = 300; left <= 9000; left += 100) {
+        let rest = left;
+        let last = null;
+        let used = [];
+        let steps = 0;
+        while (rest > 300 && steps++ < 20) {
+            const s = chooseSpan(data, rest, 0, last, used);
+            assert.ok(s.rate >= 0.8 && s.rate <= 1.25);
+            rest -= s.length;
+            last = s.span;
+            used = [s.span, ...used].slice(0, 5);
+        }
+        assert.ok(rest <= 300 && rest > -200, `${left} ms leaves ${Math.round(rest)}`);
+    }
 });

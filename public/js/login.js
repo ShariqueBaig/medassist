@@ -17,7 +17,7 @@ export function loginPage({ config, onDone, langButton }) {
         const tab = (r) => h('button', { type: 'button', class: 'tab', 'aria-pressed': String(role === r), onclick: () => { role = r; creating = false; draw(); } }, t(r));
         box.replaceChildren(
             h('section', { class: 'login-intro' },
-                h('img', { class: 'login-photo', src: '/media/avatar.jpg', alt: '' }),
+                h('img', { class: 'login-photo', src: '/media/photo.jpg', alt: '' }),
                 h('h1', {}, t('app')), h('p', {}, t('tagline')), h('p', { class: 'fine' }, t('not_service'))),
             h('section', { class: 'card login-card' },
                 h('div', { class: 'row between' }, h('div', { class: 'tabs' }, tab('patient'), tab('doctor')), langButton()),

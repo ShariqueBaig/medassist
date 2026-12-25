@@ -38,7 +38,7 @@ export function patientApp({ me, config, header }) {
         const tile = (href, ic, title, text, click) => h('a', { class: 'tile', href, onclick: click }, icon(ic), h('strong', {}, title), h('span', {}, text));
         return [
             h('h1', {}, t('hello', { name: me.name.split(' ')[0] })),
-            h('section', { class: 'hero' }, h('img', { src: '/media/avatar.jpg', alt: '' }),
+            h('section', { class: 'hero' }, h('img', { src: '/media/photo.jpg', alt: '' }),
                 h('div', {}, h('h2', {}, t('ask_title')), h('p', {}, t('ask_text')), h('a', { class: 'btn light', href: '#chat' }, icon('chat'), t('start_chat')))),
             h('section', { class: 'card next' }, icon('calendar'), h('div', {}, h('h2', {}, t('next_visit')),
                 next ? [h('p', {}, h('strong', {}, next.doctor_name), `, ${t(next.specialty)}`), h('p', {}, fmtWhen(next.starts_at),

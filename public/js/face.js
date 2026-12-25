@@ -2,99 +2,169 @@ import { h } from './dom.js';
 import { t } from './i18n.js';
 
 /**
- * The assistant's face. A listening clip (breathing, blinking) plays all the time. While it speaks, real mouth
- * frames are drawn over the clip, chosen from the mouth-shape times that arrive with the sound.
+ * The assistant's face: real, unedited video. A listening clip plays all the time. Each spoken phrase gets a stretch
+ * of talking footage of about the same length that starts and ends with his mouth closed, so the changes do not show.
+ * His lips follow the rhythm of the voice (talking, pausing), not each single word.
  */
-const LEAD = 45; // lips move slightly before the sound they make
-const smooth = (x) => { const c = Math.min(1, Math.max(0, x)); return c * c * (3 - 2 * c); };
+const FADE = 200; // ms to blend one clip into the next, with his head lined up in both
+const GAP = 170; // ms of silence that counts as a pause between phrases
+
+/** Turn mouth-shape times into phrases. Shape 0 is silence. */
+export function phrasesOf(visemes, end) {
+    const out = [];
+    visemes.forEach(([at, shape], i) => {
+        if (shape === 0) return;
+        const until = visemes[i + 1] ? visemes[i + 1][0] : end;
+        const last = out[out.length - 1];
+        if (last && at - last[1] < GAP) last[1] = until; else out.push([at, until]);
+    });
+    return out;
+}
+
+/**
+ * Pick the stretch that best fits the time left. Going on from where the last one ended needs no cut at all, so that
+ * is strongly preferred; otherwise his head should be in about the same place.
+ */
+export function chooseSpan({ spans, head, fps }, left, wait, last, used, at = null) {
+    let best = null;
+    let least = Infinity;
+    for (const s of spans) {
+        const length = ((s[1] - s[0]) / fps) * 1000;
+        const rest = left - length;
+        const rate = rest > 450 ? 1 : Math.min(1.25, Math.max(0.8, length / left)); // a long phrase takes several stretches
+        const miss = rest > 450 ? 0.25 + 400 / length : Math.abs(length / rate - left) / (length / rate > left ? 50 : 150) + Math.abs(rate - 1) * 3; // stopping late looks worse than stopping early
+        const gap = last ? s[0] - last[1] : Infinity;
+        const onward = gap >= 0 && gap <= 2 + (wait / 1000) * fps;
+        const from = last ? head[last[1]] : at || head[0];
+        const cut = onward ? 0 : 2.5 + Math.hypot(head[s[0]][0] - from[0], head[s[0]][1] - from[1]) / (last ? 8 : 2.5) + (used.some((u) => s[0] < u[1] && u[0] < s[1]) ? 1.5 : 0);
+        if (miss + cut < least) { least = miss + cut; best = { span: s, rate, length: length / rate, onward }; }
+    }
+    return best;
+}
 
 export function createFace() {
     const still = h('img', { src: '/media/avatar.jpg', alt: '' });
-    const video = h('video', { src: '/media/doctor.mp4', loop: true, muted: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true' });
+    const clip = (props) => h('video', { muted: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true', ...props });
+    const listening = clip({ src: '/media/listen.mp4', loop: true });
+    const talking = [clip(), clip()]; // one plays while the other gets ready
     const canvas = h('canvas', { width: 640, height: 640, 'aria-hidden': 'true' });
-    const el = h('div', { class: 'avatar' }, video, canvas, h('span', { class: 'badge' }, t('ai_face')));
+    const el = h('div', { class: 'avatar' }, listening, ...talking, canvas, h('span', { class: 'badge' }, t('ai_face')));
     const ctx = canvas.getContext('2d');
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    const mouths = new Image();
     let data = null;
-    let audio = null; // AudioContext: its clock keeps lips and sound together
-    let now = null; // what is being said: { keys, clock, end, source }
+    let audio = null; // AudioContext: its clock keeps face and sound together
+    let now = null; // what is being said: { phrases, clock, stop }
+    let shot = null; // the talking stretch on screen or about to be
+    let used = [];
     let running = false;
-    let videoTime = 0;
-    let shown = 0; // how visible the speaking mouth is, 0 to 1
     let was = 0;
-    const pick = { now: -1, before: -1, at: 0 };
-    let aim = null;
+    let view = listening; // the clip on screen
+    let before = null; // the clip it is replacing
+    let mix = 1;
 
-    fetch('/media/mouths.json').then((r) => r.json()).then((d) => { data = d; mouths.src = '/media/mouths.webp'; }).catch(() => {});
+    // Loaded once and kept in memory, so jumping to a stretch is instant.
+    Promise.all([fetch('/media/talk.json').then((r) => r.json()), fetch('/media/talk.mp4').then((r) => r.blob())]).then(([d, blob]) => {
+        const url = URL.createObjectURL(blob);
+        for (const v of talking) v.src = url;
+        data = d;
+    }).catch(() => {}); // the listening clip and the voice still work
     still.addEventListener('load', () => ctx.drawImage(still, 0, 0, 640, 640));
-    const onFrame = (_, m) => { videoTime = m.mediaTime; video.requestVideoFrameCallback(onFrame); };
-    video.requestVideoFrameCallback?.(onFrame);
 
-    /** Where the mouth should be at this moment, as a point between two mouth shapes. */
-    function target(ms) {
-        const { keys } = now;
-        let i = keys.length - 1;
-        while (i > 0 && keys[i][0] > ms) i--;
-        const a = data.feat[data.visemes[keys[i][1]]];
-        const next = keys[i + 1];
-        if (!next) return a;
-        const b = data.feat[data.visemes[next[1]]];
-        const u = smooth(((ms - keys[i][0]) / Math.max(1, next[0] - keys[i][0]) - 0.3) / 0.7);
-        return a.map((v, k) => v + (b[k] - v) * u);
-    }
-    function nearest(point) {
+    /** While the listening clip is out of sight, move it to where his head is closest to the end of what he is saying. */
+    function rejoin(to) {
+        if (view === listening && !before) return;
+        const far = (i) => Math.hypot(data.listen[i][0] - to[0], data.listen[i][1] - to[1]);
         let best = 0;
-        let least = Infinity;
-        data.feat.forEach((f, n) => {
-            let d = n === pick.now ? -0.02 : 0; // stay unless another frame is clearly closer
-            for (let k = 0; k < f.length; k++) d += (f[k] - point[k]) ** 2;
-            if (d < least) { least = d; best = n; }
-        });
-        return best;
+        for (let i = 1; i < 150; i++) if (far(i) < far(best) - 0.5) best = i;
+        listening.currentTime = (best + 0.5) / data.fps;
     }
-    function drawMouth(n, alpha) {
-        const [w, hgt] = data.cell;
-        const time = video.requestVideoFrameCallback ? videoTime : video.currentTime;
-        const [x, y, a, b] = data.head[calm.matches ? 0 : Math.min(data.head.length - 1, Math.max(0, Math.round(time * data.fps)))];
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.setTransform(a, b, -b, a, x, y);
-        ctx.drawImage(mouths, (n % data.cols) * w, Math.floor(n / data.cols) * hgt, w, hgt, -w / 2, -hgt / 2, w, hgt);
-        ctx.restore();
+    /** Get the next stretch ready before it is needed. */
+    function prepare(phrase, start, wait) {
+        const next = chooseSpan(data, now.phrases[phrase][1] - start, wait, shot && shot.span, used, headIn(listening));
+        let video = shot && shot.video;
+        if (!next.onward || !video) {
+            video = talking[video === talking[0] ? 1 : 0];
+            video.pause();
+            video.currentTime = (next.span[0] + 0.5) / data.fps;
+        }
+        used = [next.span, ...used].slice(0, 5);
+        return { ...next, video, phrase, start, end: start + next.length, on: false };
     }
+    /** Play up to a frame, then hold there. */
+    function runTo(video, frame, rate) {
+        if (video.currentTime * data.fps >= frame + 0.4) { if (!video.paused) video.pause(); return; }
+        if (video.playbackRate !== rate) video.playbackRate = rate;
+        if (video.paused) video.play().catch(() => {});
+    }
+    /** Decide what he does at this moment. Returns the clip to show. */
+    function direct(ms) {
+        if (!now || !data || calm.matches) { shot = null; return listening; }
+        if (!shot) {
+            const i = now.phrases.findIndex((p) => p[1] - ms > 250);
+            if (i < 0 || (before && view === listening)) return listening;
+            shot = prepare(i, Math.max(now.phrases[i][0], ms), 0);
+        }
+        if (!shot.on) {
+            // Between phrases: his mouth is closed. Stay with the same take while it leads to the next stretch.
+            if (shot.onward) runTo(shot.video, shot.span[0], 1);
+            if (ms < shot.start || shot.video.readyState < 2 || shot.video.seeking) return view === listening ? listening : (shot.onward ? shot.video : view);
+            shot.on = true;
+            shot.home = false;
+        }
+        if (!shot.home && mix === 1 && view !== listening && !now.phrases[shot.phrase + 1]) { shot.home = true; rejoin(data.head[shot.span[1]]); }
+        if (ms < shot.end) { runTo(shot.video, shot.span[1], shot.rate); return shot.video; }
+        const more = now.phrases[shot.phrase][1] - shot.end > 300; // the same phrase goes on
+        const phrase = more ? shot.phrase : shot.phrase + 1;
+        if (!now.phrases[phrase]) { shot.video.pause(); return ms < shot.end + 150 || listening.seeking ? shot.video : listening; }
+        const start = more ? shot.end : Math.max(now.phrases[phrase][0], shot.end);
+        const showing = shot.video;
+        shot = prepare(phrase, start, start - shot.end);
+        return showing;
+    }
+    const headIn = (v) => {
+        const list = v === listening ? data.listen : data.head;
+        return list[Math.min(list.length - 1, Math.max(0, Math.floor(v.currentTime * data.fps)))];
+    };
     function draw(stamp) {
-        if (!el.isConnected) { running = false; video.pause(); return; }
+        if (!el.isConnected) { running = false; [listening, ...talking].forEach((v) => v.pause()); return; }
         const dt = Math.min(60, stamp - (was || stamp));
         was = stamp;
-        if (!calm.matches && video.readyState >= 2) ctx.drawImage(video, 0, 0, 640, 640);
-        else if (still.complete && still.naturalWidth) ctx.drawImage(still, 0, 0, 640, 640);
-        const ms = now ? now.clock() + LEAD : 0;
-        const speaking = now && ms >= 0 && ms < now.end;
-        shown = Math.min(1, Math.max(0, shown + (speaking ? dt / 110 : -dt / 220)));
-        if (data && mouths.complete && mouths.naturalWidth && shown > 0) {
-            const point = speaking ? target(ms) : data.feat[data.visemes[0]];
-            const k = 1 - Math.exp(-dt / 22);
-            aim = aim ? aim.map((v, i) => v + (point[i] - v) * k) : point;
-            const n = nearest(aim);
-            if (n !== pick.now) { pick.before = pick.now; pick.now = n; pick.at = stamp; }
-            const mix = Math.min(1, (stamp - pick.at) / 45);
-            if (pick.before >= 0 && mix < 1) drawMouth(pick.before, shown);
-            drawMouth(pick.now, shown * (pick.before < 0 ? 1 : mix));
-        } else { aim = null; pick.now = pick.before = -1; }
+        const want = direct(now ? now.clock() : 0);
+        if (want !== view) { before = view; view = want; mix = 0; }
+        mix = Math.min(1, mix + dt / FADE);
+        if (mix === 1 && before) { if (before !== listening && before !== shot?.video) before.pause(); before = null; }
+        if (calm.matches) {
+            if (still.complete && still.naturalWidth) ctx.drawImage(still, 0, 0, 640, 640);
+        } else if (view.readyState < 2) {
+            // Not ready for a moment: the last picture stays on the canvas.
+        } else if (before && data) {
+            // Both pictures are moved so that his head is in one place, sliding from the old spot to the new one.
+            const a = headIn(before);
+            const b = headIn(view);
+            const m = mix * mix * (3 - 2 * mix);
+            const x = a[0] + (b[0] - a[0]) * m;
+            const y = a[1] + (b[1] - a[1]) * m;
+            ctx.drawImage(view, 0, 0, 640, 640); // fills the thin edge left by the move
+            ctx.drawImage(before, x - a[0], y - a[1], 640, 640);
+            ctx.globalAlpha = m;
+            ctx.drawImage(view, x - b[0], y - b[1], 640, 640);
+            ctx.globalAlpha = 1;
+        } else ctx.drawImage(view, 0, 0, 640, 640);
         requestAnimationFrame(draw);
     }
 
     function hush() {
+        shot = null;
         if (!now) return;
         const { stop } = now;
         now = null;
         stop();
     }
+    const finish = (mine) => { if (now === mine) { now = null; shot = null; } };
     return {
         el, hush,
         start() {
-            if (!calm.matches) video.play().catch(() => {});
+            if (!calm.matches) listening.play().catch(() => {});
             if (!running) { running = true; was = 0; requestAnimationFrame(draw); }
         },
         /** Browsers only allow sound after a tap or key press, so this is called from one. */
@@ -102,7 +172,7 @@ export function createFace() {
             audio ||= new (window.AudioContext || window.webkitAudioContext)();
             if (audio.state === 'suspended') audio.resume().catch(() => {});
         },
-        /** Azure voice: exact mouth times. */
+        /** Azure voice, with exact times. */
         async play({ audio: base64, visemes }, current) {
             const buffer = await audio.decodeAudioData(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer);
             if (!current()) return;
@@ -110,14 +180,14 @@ export function createFace() {
             const source = audio.createBufferSource();
             source.buffer = buffer;
             source.connect(audio.destination);
-            const begin = audio.currentTime + 0.05;
+            const begin = audio.currentTime + 0.25; // time to line up the first stretch
             const lag = audio.outputLatency || 0;
             source.start(begin);
-            const mine = { keys: visemes.length ? visemes : [[0, 0]], end: buffer.duration * 1000, clock: () => (audio.currentTime - begin - lag) * 1000, stop: () => source.stop() };
+            const mine = { phrases: phrasesOf(visemes, buffer.duration * 1000), clock: () => (audio.currentTime - begin - lag) * 1000, stop: () => source.stop() };
             now = mine;
-            source.onended = () => { if (now === mine) now = null; };
+            source.onended = () => finish(mine);
         },
-        /** The browser's own voice: mouth times are estimated from the letters and corrected at each word. */
+        /** The browser's own voice gives no times, so he talks until it stops. */
         fallback(text, lang) {
             const speech = window.speechSynthesis;
             if (!speech) return;
@@ -127,14 +197,11 @@ export function createFace() {
             const match = speech.getVoices().find((v) => v.lang.replace('_', '-').startsWith(lang.slice(0, 2)));
             if (!match && lang.startsWith('ur')) return; // an English voice reading Urdu is only noise
             if (match) u.voice = match;
-            const shape = (c) => (/[aáاآ]/i.test(c) ? 2 : /[eiyیے]/i.test(c) ? 6 : /[ouوw]/i.test(c) ? 8 : /[mbpمبپ]/i.test(c) ? 21 : /[fvف]/i.test(c) ? 18 : /[szxسزص]/i.test(c) ? 15 : /[\s.,!?۔،؟]/.test(c) ? 0 : 19);
-            const STEP = 68;
-            let base = Infinity;
-            const mine = { keys: [...text].map((c, i) => [i * STEP, shape(c)]), end: Infinity, clock: () => performance.now() - base, stop: () => speech.cancel() };
-            u.onstart = () => { base = performance.now(); };
-            u.onboundary = (e) => { base = performance.now() - e.charIndex * STEP; };
-            u.onend = u.onerror = () => { if (now === mine) now = null; };
-            now = mine;
+            let begin = Infinity;
+            const mine = { phrases: [[0, 600000]], clock: () => performance.now() - begin, stop: () => speech.cancel() };
+            u.onstart = () => { begin = performance.now(); now = mine; };
+            u.onend = u.onerror = () => finish(mine);
+            now = { ...mine, phrases: [] };
             speech.speak(u);
         },
     };

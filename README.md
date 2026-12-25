@@ -65,9 +65,9 @@ flowchart LR
 
 ## The speaking face
 
-The doctor is AI-generated (Google Flow) and labelled as AI on screen. A short listening clip plays all the time. Azure AI Speech returns the sound and the time of each mouth shape, and `public/js/face.js` draws matching mouth frames over the clip, so any reply can be spoken without making a new video.
+The doctor is AI-generated (Google Flow) and labelled as AI on screen. Everything shown is unedited footage: a listening clip, and takes of him talking. Azure AI Speech returns the sound and its timing. `public/js/face.js` splits it into phrases and gives each one a stretch of talking footage of about the same length that starts and ends with his mouth closed. His lips follow the rhythm of the voice, not each single word. An earlier version pasted matching mouths onto one clip: the words matched better, but the face looked wrong.
 
-The voice is optional. Without `SPEECH_REGION` and `SPEECH_RESOURCE_ID`, or when the free monthly amount runs out, the browser's own voice is used and the mouth timing is estimated.
+The voice is optional. Without `SPEECH_REGION` and `SPEECH_RESOURCE_ID`, or when the free monthly amount runs out, the browser's own voice is used and he talks until it stops.
 
 ## Tests
 
