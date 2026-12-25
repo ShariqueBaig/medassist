@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createAi, redact } = require('../server/lib/ai');
+const { createAi, redact, languageOf } = require('../server/lib/ai');
 const { isEmergency } = require('../server/lib/triage');
 const { clinicNow, workingSlots, isRealDate, minutesUntil } = require('../server/lib/time');
 
@@ -81,8 +81,19 @@ test('the reply language is stated each turn', async () => {
     await ai.triage(said('itchy rash'));
     await ai.triage(said('مجھے کھانسی ہے'));
     const rule = (i) => calls[i].body.systemInstruction.parts[0].text;
-    assert.match(rule(0), /reply only in English/);
+    assert.match(rule(0), /reply only in English/i);
     assert.match(rule(1), /Reply only in Urdu script/);
+    for (const [text, want] of [['I have had a mild cough for two days', 'en'], ['mujhe do din se bukhar hai', 'roman'], ['sar mein dard', 'roman'], ['مجھے سر میں درد ہے', 'ur'], ['fever', 'en']]) assert.equal(languageOf(text), want, text);
+    // A reply in the wrong language is asked for once more.
+    const replies = ['Kab se bukhar hai aur kya khansi bhi hai?', 'یہ تکلیف کب سے ہے؟'];
+    let asked = 0;
+    const twice = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: replies[asked++], specialty: 'unknown', ready: false, urgent: false }) }] } }] }) });
+    assert.equal((await createAi(CONFIG, twice).triage(said('مجھے بخار ہے'))).reply, replies[1]);
+    assert.equal(asked, 2);
+    const seen = [];
+    const spy = async (_, o) => { seen.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"reply":"Kab se hai aur kya dard bhi hai?","specialty":"unknown","ready":false,"urgent":false}' }] } }] }) }; };
+    await createAi(CONFIG, spy).triage(said('mujhe bukhar hai aur khansi bhi', 'haan'));
+    assert.match(JSON.stringify(seen[0]), /Reply only in Roman Urdu/);
 });
 test('booking is not offered while a question is still open', async () => {
     const ask = (reply) => createAi(CONFIG, fake({ reply, specialty: 'Dermatologist', ready: true, urgent: false }).f).triage(said('rash'));

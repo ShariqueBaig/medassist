@@ -63,7 +63,7 @@ export function createFace() {
     let mix = 1;
 
     // Loaded once and kept in memory, so jumping to a stretch is instant.
-    Promise.all([fetch('/media/talk.json').then((r) => r.json()), fetch('/media/talk.mp4').then((r) => r.blob())]).then(([d, blob]) => {
+    const ready = Promise.all([fetch('/media/talk.json').then((r) => r.json()), fetch('/media/talk.mp4').then((r) => r.blob())]).then(([d, blob]) => {
         const url = URL.createObjectURL(blob);
         for (const v of talking) v.src = url;
         data = d;
@@ -102,12 +102,15 @@ export function createFace() {
         if (!shot) {
             const i = now.phrases.findIndex((p) => p[1] - ms > 250);
             if (i < 0 || (before && view === listening)) return listening;
-            shot = prepare(i, Math.max(now.phrases[i][0], ms), 0);
+            shot = prepare(i, Math.max(now.phrases[i][0], ms + FADE), 0);
         }
         if (!shot.on) {
             // Between phrases: his mouth is closed. Stay with the same take while it leads to the next stretch.
             if (shot.onward) runTo(shot.video, shot.span[0], 1);
-            if (ms < shot.start || shot.video.readyState < 2 || shot.video.seeking) return view === listening ? listening : (shot.onward ? shot.video : view);
+            const set = shot.video.readyState >= 2 && !shot.video.seeking;
+            // Blend over before he speaks, while the new clip waits on its first frame with his mouth closed.
+            if (ms < shot.start) return set && (shot.onward || ms >= shot.start - FADE) ? shot.video : view;
+            if (!set) return view;
             shot.on = true;
             shot.home = false;
         }
@@ -175,12 +178,13 @@ export function createFace() {
         /** Azure voice, with exact times. */
         async play({ audio: base64, visemes }, current) {
             const buffer = await audio.decodeAudioData(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer);
+            await Promise.race([ready, new Promise((r) => { setTimeout(r, 6000); })]); // never a voice from a closed mouth, but do not wait forever
             if (!current()) return;
             hush();
             const source = audio.createBufferSource();
             source.buffer = buffer;
             source.connect(audio.destination);
-            const begin = audio.currentTime + 0.25; // time to line up the first stretch
+            const begin = audio.currentTime + 0.35; // time to line up the first stretch
             const lag = audio.outputLatency || 0;
             source.start(begin);
             const mine = { phrases: phrasesOf(visemes, buffer.duration * 1000), clock: () => (audio.currentTime - begin - lag) * 1000, stop: () => source.stop() };

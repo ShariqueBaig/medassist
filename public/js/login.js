@@ -3,6 +3,8 @@ import { h, busy, field } from './dom.js';
 import { t } from './i18n.js';
 
 export function loginPage({ config, onDone, langButton }) {
+    // Fetch the assistant's talking footage while the visitor is still choosing, so his face is ready for the first words.
+    fetch('/media/talk.mp4').then((r) => r.blob()).catch(() => {});
     let role = 'patient';
     let creating = false;
     const box = h('div', { class: 'login' });

@@ -24,9 +24,15 @@ const HINTS_PROMPT = `Support a doctor during a live consultation. From the data
 Do not diagnose or recommend medicines. ${SAFETY}`;
 
 /** Stated afresh each turn: left to itself, the model answered English messages in Roman Urdu. */
-const languageRule = (text) => (/[\u0600-\u06FF]/.test(text)
-    ? 'LANGUAGE: the latest message is in Urdu script. Reply only in Urdu script.'
-    : 'LANGUAGE: if the latest message is in English, reply only in English. Reply in Roman Urdu only if the latest message itself is Roman Urdu.');
+const URDU = /[\u0600-\u06FF]/;
+const ROMAN = /\b(hai|hain|mujhe|mujhay|mera|meri|mere|mein|nahi|nahin|kya|dard|bukhar|raha|rahi|rahe|hota|hoti|din|se|ko|ka|ki|ke|aur|thora|bohat|bahut|kal|sar|pet|gala|khansi|tabiyat|theek)\b/gi;
+/** 'ur' for Urdu script, 'roman' for Urdu in Latin letters (two different common words), otherwise 'en'. */
+const languageOf = (text) => (URDU.test(text) ? 'ur' : new Set((text.toLowerCase().match(ROMAN) || [])).size >= 2 ? 'roman' : 'en');
+const languageRule = (language) => ({
+    ur: 'LANGUAGE: the latest message is in Urdu script. Reply only in Urdu script, never in Latin letters.',
+    roman: 'LANGUAGE: the latest message is Roman Urdu. Reply only in Roman Urdu (Urdu words in Latin letters), not in English.',
+    en: 'LANGUAGE: the latest message is in English. Reply only in English.',
+})[language];
 
 const str = { type: 'STRING' };
 const list = { type: 'ARRAY', items: str };
@@ -90,9 +96,14 @@ function createAi(config, fetchImpl = fetch) {
             const last = messages[messages.length - 1].text;
             // Emergencies are decided by fixed rules first, so a model cannot talk past them.
             if (isEmergency(last)) return { reply: emergencyReply(last), specialty: null, ready: false, urgent: true, engine: 'rules' };
-            const out = await ask(`${TRIAGE_PROMPT}\n${languageRule(last)}`,
+            // A short answer such as "haan" or "2 din" says little about the language, so look at earlier messages too.
+            const said = messages.filter((m) => m.role === 'user').map((m) => m.text).reverse();
+            const language = languageOf(said.find((x) => URDU.test(x) || x.trim().split(/\s+/).length > 3) || last);
+            const send = () => ask(`${TRIAGE_PROMPT}\n${languageRule(language)}`,
                 messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.role === 'user' ? data(m.text) : m.text }] })),
                 object({ reply: str, spoken: str, specialty: { type: 'STRING', enum: [...SPECIALTIES, 'unknown'] }, ready: { type: 'BOOLEAN' }, urgent: { type: 'BOOLEAN' } }));
+            let out = await send();
+            if (out && languageOf(clean(out.reply, 1000)) !== language) out = await send() || out; // the model slips now and then, so ask once more
             const reply = clean(out && out.reply, 1000);
             if (!reply) return null;
             if (out.urgent === true) return { reply: emergencyReply(last), specialty: null, ready: false, urgent: true, engine: 'gemini' };
@@ -125,4 +136,4 @@ function createAi(config, fetchImpl = fetch) {
     };
 }
 
-module.exports = { createAi, redact };
+module.exports = { createAi, redact, languageOf };
