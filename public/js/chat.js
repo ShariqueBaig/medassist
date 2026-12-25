@@ -1,39 +1,48 @@
 import { post } from './api.js';
 import { h, icon, toast } from './dom.js';
 import { t, speechLang } from './i18n.js';
+import { createFace } from './face.js';
 
 /** Intake chat. State lives outside the page view, so moving between tabs keeps the conversation. */
 export function createChat({ aiEnabled, onBook }) {
     let triageId = null;
     let waiting = false;
-    let voice = false;
+    let voice = localStorage.getItem('medassist_voice') !== 'off';
+    let turn = 0; // goes up whenever speech should stop, so a late reply stays silent
     let recognition = null;
 
     const log = h('div', { class: 'messages', 'aria-live': 'polite' });
     const input = h('input', { type: 'text', maxlength: 1000, 'aria-label': t('chat_place'), placeholder: t('chat_place'), autocomplete: 'off', dir: 'auto' });
     const send = h('button', { class: 'btn primary', type: 'submit' }, t('send'));
     const mic = h('button', { class: 'btn icon-btn', type: 'button', 'aria-label': t('speak'), title: t('speech_note'), onclick: listen }, icon('mic'));
-    const voiceBtn = h('button', { class: 'btn quiet', type: 'button', 'aria-pressed': 'false', onclick: () => {
+    const face = createFace();
+    const voiceBtn = h('button', { class: 'btn quiet', type: 'button', onclick: () => {
         voice = !voice;
+        localStorage.setItem('medassist_voice', voice ? 'on' : 'off');
+        showVoice();
+        if (voice) { face.unlock(); say(lastSaid, triageId); } else hush();
+    } });
+    let lastSaid = '';
+    let greeted = false;
+    function showVoice() {
         voiceBtn.setAttribute('aria-pressed', String(voice));
         voiceBtn.replaceChildren(icon('sound'), t(voice ? 'voice_on' : 'voice_off'));
-        if (!voice) hush();
-    } }, icon('sound'), t('voice_off'));
-    const idle = h('video', { src: '/media/avatar-idle.mp4', poster: '/media/avatar.jpg', loop: true, muted: true, playsinline: true, autoplay: true, 'aria-hidden': 'true' });
-    const talking = h('video', { class: 'talking', src: '/media/avatar-talking.mp4', loop: true, muted: true, playsinline: true, preload: 'none', 'aria-hidden': 'true' });
-    const avatar = h('div', { class: 'avatar' }, idle, talking);
+    }
+    showVoice();
 
-    function hush() { window.speechSynthesis?.cancel(); avatar.classList.remove('speaking'); talking.pause(); }
-    function say(text) {
-        if (!voice || !window.speechSynthesis) return;
+    function hush() { turn++; face.hush(); }
+    async function say(text, id) {
+        lastSaid = text;
+        if (!voice || !text) return;
         hush();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = /[\u0600-\u06FF]/.test(text) ? 'ur-PK' : 'en-US';
-        const match = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith(u.lang.slice(0, 2)));
-        if (match) u.voice = match;
-        u.onstart = () => { avatar.classList.add('speaking'); talking.play().catch(() => {}); };
-        u.onend = u.onerror = () => { avatar.classList.remove('speaking'); talking.pause(); };
-        speechSynthesis.speak(u);
+        const mine = turn;
+        const current = () => mine === turn && voice;
+        face.unlock();
+        try {
+            await face.play(await post('/speech', id ? { triage_id: id } : { lang: speechLang().slice(0, 2) }), current);
+        } catch {
+            if (current()) face.fallback(text, /[\u0600-\u06FF]/.test(text) ? 'ur-PK' : 'en-US');
+        }
     }
     function add(role, text, extra) {
         const el = h('div', { class: `msg ${role}`, dir: 'auto' }, text, extra);
@@ -46,6 +55,8 @@ export function createChat({ aiEnabled, onBook }) {
         const message = input.value.trim();
         if (!message || waiting) return;
         waiting = send.disabled = true;
+        hush();
+        if (voice) face.unlock();
         input.value = '';
         add('user', message);
         const dots = add('assistant pending', t('thinking'));
@@ -55,7 +66,7 @@ export function createChat({ aiEnabled, onBook }) {
             add(out.urgent ? 'assistant alert' : 'assistant', out.reply, out.urgent
                 ? h('a', { class: 'btn danger', href: 'tel:1122' }, icon('phone'), t('call_1122'))
                 : out.ready && h('button', { class: 'btn primary', type: 'button', onclick: () => onBook({ specialty: out.specialty, triageId }) }, t('book_with', { s: t(out.specialty) })));
-            say(out.reply);
+            say(out.reply, triageId);
         } catch (err) {
             input.value = message;
             if (err.body?.ai_unavailable) unavailable(); else toast(err.message, 'error');
@@ -85,13 +96,16 @@ export function createChat({ aiEnabled, onBook }) {
         triageId = null;
         hush();
         log.replaceChildren();
-        if (aiEnabled) add('assistant', t('chat_intro')); else unavailable();
+        if (aiEnabled) { add('assistant', t('chat_intro')); lastSaid = t('chat_intro'); } else unavailable();
     }
 
+    /** Say the greeting, but only if the visitor has already tapped something: browsers block sound before that. */
+    const greet = () => { if (aiEnabled && !greeted && navigator.userActivation?.hasBeenActive !== false) { greeted = true; say(t('chat_intro')); } };
+
     const el = h('section', { class: 'chat' },
-        h('div', { class: 'chat-side' }, avatar, h('div', { class: 'row' }, voiceBtn, h('button', { class: 'btn quiet', type: 'button', onclick: () => { if (!waiting) reset(); } }, t('new_chat'))),
+        h('div', { class: 'chat-side' }, face.el, h('div', { class: 'row' }, voiceBtn, h('button', { class: 'btn quiet', type: 'button', onclick: () => { if (!waiting) { reset(); greeted = false; greet(); } } }, t('new_chat'))),
             aiEnabled && h('p', { class: 'fine' }, t('chat_ai'))),
         h('div', { class: 'card chat-main' }, log, h('form', { class: 'chat-form', onsubmit: submit }, mic, input, send)));
     reset();
-    return { el, stop() { hush(); recognition?.abort(); }, focus: () => { input.focus(); idle.play().catch(() => {}); log.scrollTop = log.scrollHeight; } };
+    return { el, stop() { hush(); recognition?.abort(); }, focus: () => { input.focus(); face.start(); if (log.children.length === 1) greet(); log.scrollTop = log.scrollHeight; } };
 }

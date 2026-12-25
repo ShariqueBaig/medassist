@@ -13,7 +13,7 @@ I first built MedAssist as an intern at Zetsol in January 2026. Version 3 is a r
 ## Features
 
 **Patients**
-- AI intake chat (Gemini) with optional voice, which asks follow-up questions and suggests a specialty. Fixed rules show an emergency notice for danger signs
+- AI intake chat (Gemini) with a face that speaks each reply in English or Urdu, which asks follow-up questions and suggests a specialty. Fixed rules show an emergency notice for danger signs
 - Booking, rescheduling and cancelling, with a reminder while the app is open
 - Audio and video calls
 - Prescriptions, refill requests and visit notes
@@ -52,6 +52,7 @@ flowchart LR
     A --> D[(SQLite)]
     S --> D
     A -- "contact details removed" --> G[Gemini]
+    A -- "reply text only" --> V[Azure AI Speech]
 ```
 
 | Path | Contents |
@@ -62,13 +63,19 @@ flowchart LR
 | `public/` | Interface in plain JavaScript modules, no build step |
 | `tests/` | API, access control, calls, AI and database tests |
 
+## The speaking face
+
+The doctor is AI-generated (Google Flow) and labelled as AI on screen. A short listening clip plays all the time. Azure AI Speech returns the sound and the time of each mouth shape, and `public/js/face.js` draws matching mouth frames over the clip, so any reply can be spoken without making a new video.
+
+The voice is optional. Without `SPEECH_REGION` and `SPEECH_RESOURCE_ID`, or when the free monthly amount runs out, the browser's own voice is used and the mouth timing is estimated.
+
 ## Tests
 
 ```bash
 npm test
 ```
 
-They cover access between accounts, double booking, sessions, bad input, call privacy, emergency phrases and bad AI output.
+They cover access between accounts, double booking, sessions, bad input, call privacy, emergency phrases, bad AI output and what the voice may say.
 
 ## Put it online
 
@@ -76,6 +83,7 @@ The live demo runs on Azure App Service's free Linux plan (F1) with Node 24:
 
 - startup command `node server/index.js`, web sockets on, HTTPS only
 - settings `NODE_ENV=production`, `DEMO_MODE=1`, `DEMO_RESET_HOURS=24`, `TRUST_PROXY=1`, `DATA_FILE=/tmp/medassist.db`
+- voice: a free (F0) Speech resource with keys turned off. The app's managed identity has the role Cognitive Services Speech User, and `SPEECH_REGION` and `SPEECH_RESOURCE_ID` point to it
 
 Demo data is temporary on purpose. `render.yaml` does the same on Render, which asks for a payment card even on its free plan.
 

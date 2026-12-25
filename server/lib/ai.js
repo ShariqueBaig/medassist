@@ -13,6 +13,7 @@ Find out what a doctor needs before the visit: the main symptom, when it started
 Ask one short question at a time. Choose each question from what the patient just said, never repeat one they have answered, and stop after 3 to 5.
 Never diagnose, name possible conditions, or suggest medicines or doses.
 While you still have a question, set ready to false. When you have enough, set ready to true, name the best specialty, and make the reply a short closing statement with no question. Set urgent to true for anything that may need emergency care.
+The reply is also read aloud. If it is in Roman Urdu, put the same words in Urdu script in spoken. Otherwise leave spoken empty.
 ${SAFETY}`;
 
 const SUMMARY_PROMPT = `Summarise a patient's intake chat for their doctor. Use only facts in the data; write "not stated" when something is missing.
@@ -91,12 +92,13 @@ function createAi(config, fetchImpl = fetch) {
             if (isEmergency(last)) return { reply: emergencyReply(last), specialty: null, ready: false, urgent: true, engine: 'rules' };
             const out = await ask(`${TRIAGE_PROMPT}\n${languageRule(last)}`,
                 messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.role === 'user' ? data(m.text) : m.text }] })),
-                object({ reply: str, specialty: { type: 'STRING', enum: [...SPECIALTIES, 'unknown'] }, ready: { type: 'BOOLEAN' }, urgent: { type: 'BOOLEAN' } }));
+                object({ reply: str, spoken: str, specialty: { type: 'STRING', enum: [...SPECIALTIES, 'unknown'] }, ready: { type: 'BOOLEAN' }, urgent: { type: 'BOOLEAN' } }));
             const reply = clean(out && out.reply, 1000);
             if (!reply) return null;
             if (out.urgent === true) return { reply: emergencyReply(last), specialty: null, ready: false, urgent: true, engine: 'gemini' };
             const specialty = SPECIALTIES.includes(out.specialty) ? out.specialty : null;
-            return { reply, specialty, ready: out.ready === true && !!specialty && !/[?؟]\s*$/.test(reply), // still asking means not ready
+            const spoken = clean(out.spoken, 1000);
+            return { reply, spoken: /[\u0600-\u06FF]/.test(spoken) ? spoken : '', specialty, ready: out.ready === true && !!specialty && !/[?؟]\s*$/.test(reply), // still asking means not ready
                 urgent: false, engine: 'gemini' };
         },
 

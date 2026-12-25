@@ -3,6 +3,8 @@ const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const { createAuth, createLimiter } = require('./lib/auth');
+const { INTRO } = require('./lib/speech');
+const { redact } = require('./lib/ai');
 const { clinicNow, minutesUntil, isRealDate, addDays, workingSlots } = require('./lib/time');
 
 class HttpError extends Error {
@@ -37,13 +39,14 @@ function sameOrigin(req) {
     try { return new URL(origin).host === host; } catch { return false; }
 }
 
-function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () => {} }) {
+function createApp({ db, config, ai, speech, demoAccounts = () => null, onLogout = () => {} }) {
     const app = express();
     const auth = createAuth(db, config);
     const loginByAccount = createLimiter(8, 15 * 60000);
     const loginByIp = createLimiter(60, 15 * 60000);
     const signupByIp = createLimiter(10, 60 * 60000);
     const aiByUser = createLimiter(40, 10 * 60000);
+    const speechByUser = createLimiter(60, 10 * 60000);
     const now = () => clinicNow(config.timeZone);
 
     if (config.trustProxy) app.set('trust proxy', 1);
@@ -199,7 +202,8 @@ function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () =>
         messages.push({ role: 'user', text: message });
         const out = await ai.triage(messages);
         if (!out) fail(503, 'The AI assistant is not available right now. You can still book a doctor.', { ai_unavailable: true });
-        messages.push({ role: 'assistant', text: out.reply });
+        const { spoken, ...shown } = out;
+        messages.push({ role: 'assistant', text: out.reply, ...(spoken && { spoken }) });
         let triageId = row && row.id;
         if (row) {
             db.run('UPDATE triage SET messages = ?, specialty = COALESCE(?, specialty), urgent = MAX(urgent, ?) WHERE id = ?',
@@ -208,7 +212,19 @@ function createApp({ db, config, ai, demoAccounts = () => null, onLogout = () =>
             triageId = db.run('INSERT INTO triage (patient_id, messages, specialty, urgent) VALUES (?,?,?,?)',
                 [req.user.id, JSON.stringify(messages), out.specialty, out.urgent ? 1 : 0]).id;
         }
-        return { triage_id: triageId, ...out };
+        return { triage_id: triageId, ...shown };
+    }));
+
+    /** Reads out the greeting or the assistant's last reply. It never accepts text, so it cannot be used to voice anything else. */
+    api.post('/speech', patient, wrap(async (req) => {
+        if (!speechByUser.take(`p${req.user.id}`)) fail(429, 'Please wait a few minutes.');
+        let words = INTRO[req.body.lang === 'ur' ? 'ur' : 'en'];
+        if (req.body.triage_id) {
+            const row = db.get('SELECT messages FROM triage WHERE id = ? AND patient_id = ?', [id(req.body.triage_id), req.user.id]) || fail(404, 'Conversation not found.');
+            const last = JSON.parse(row.messages).filter((m) => m.role === 'assistant').pop();
+            words = last.spoken || last.text;
+        }
+        return await speech.say(redact(words)) || fail(503, 'The voice is not available right now.');
     }));
 
     api.get('/my/appointments', patient, wrap((req) => myAppointments(req.user)));

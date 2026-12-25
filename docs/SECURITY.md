@@ -19,6 +19,7 @@
 - **AI has no authority.** It cannot book, prescribe or change a record. Replies are checked against a fixed shape.
 - **Emergencies are checked by fixed rules first**, in English, Urdu and Roman Urdu, before a model is called.
 - **Less data leaves the server.** Emails, Pakistani mobile numbers and CNIC numbers are removed before a Gemini call, and account names are not sent. Free text can still identify someone.
+- **The voice reads only the assistant's own words.** The browser cannot send text to be spoken. The app signs in to Azure AI Speech with its managed identity, so there is no key.
 
 ## Known limits
 

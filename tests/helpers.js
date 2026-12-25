@@ -6,9 +6,9 @@ const { createAi } = require('../server/lib/ai');
 /** Stands in for Gemini, so tests are free and repeatable. */
 const fakeGemini = async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: 'When did it start?', specialty: 'unknown', ready: false, urgent: false }) }] } }] }) });
 
-async function start({ env = {}, ai = createAi({ geminiKey: 'test', geminiModel: 'test', aiDailyLimit: 1000 }, fakeGemini) } = {}) {
+async function start({ env = {}, ai = createAi({ geminiKey: 'test', geminiModel: 'test', aiDailyLimit: 1000 }, fakeGemini), speech } = {}) {
     const config = { ...loadConfig({ DEMO_MODE: '1', ...env }), dataFile: null };
-    const made = await createServer(config, { ai });
+    const made = await createServer(config, { ai, ...(speech && { speech }) });
     await new Promise((r) => made.server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${made.server.address().port}`;
     const client = () => {
