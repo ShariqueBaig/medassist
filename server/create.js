@@ -19,7 +19,7 @@ async function createServer(config, { ai = createAi(config), speech = createSpee
     if (config.demo && config.demoResetHours > 0) {
         setInterval(() => { sockets.io.disconnectSockets(true); db.wipe(); seedIfEmpty(); }, config.demoResetHours * 3600000).unref();
     }
-    return { server, app, db, io: sockets.io };
+    return { server, app, db, speech, io: sockets.io };
 }
 
 module.exports = { createServer };
