@@ -21,6 +21,9 @@ export function phrasesOf(visemes, end) {
     return out;
 }
 
+const TAKE = 192; // frames in each take; the takes are joined into one file
+const takeOf = (span) => Math.floor(span[0] / TAKE);
+
 /**
  * Pick the stretch that best fits the time left. Going on from where the last one ended needs no cut at all, so that
  * is strongly preferred; otherwise his head should be in about the same place.
@@ -36,7 +39,8 @@ export function chooseSpan({ spans, head, fps }, left, wait, last, used, at = nu
         const gap = last ? s[0] - last[1] : Infinity;
         const onward = gap >= 0 && gap <= 2 + (wait / 1000) * fps;
         const from = last ? head[last[1]] : at || head[0];
-        const cut = onward ? 0 : 2.5 + Math.hypot(head[s[0]][0] - from[0], head[s[0]][1] - from[1]) / (last ? 8 : 2.5) + (used.some((u) => s[0] < u[1] && u[0] < s[1]) ? 1.5 : 0);
+        const again = last ? 0 : used.slice(0, 6).filter((u) => takeOf(u) === takeOf(s)).length * 1.5; // a new reply starts in a take not seen lately
+        const cut = onward ? 0 : again + 2.5 + Math.hypot(head[s[0]][0] - from[0], head[s[0]][1] - from[1]) / (last ? 8 : 2.5) + (used.some((u) => s[0] < u[1] && u[0] < s[1]) ? 1.5 : 0);
         if (miss + cut < least) { least = miss + cut; best = { span: s, rate, length: length / rate, onward }; }
     }
     return best;
@@ -87,7 +91,7 @@ export function createFace() {
             video.pause();
             video.currentTime = (next.span[0] + 0.5) / data.fps;
         }
-        used = [next.span, ...used].slice(0, 5);
+        used = [next.span, ...used].slice(0, 12);
         return { ...next, video, phrase, start, end: start + next.length, on: false };
     }
     /** Play up to a frame, then hold there. */

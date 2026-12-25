@@ -65,7 +65,7 @@ test('talking footage: phrases split at pauses, and any phrase length can be cov
     const { phrasesOf, chooseSpan } = await import(`data:text/javascript,${encodeURIComponent(src)}`);
     assert.deepEqual(phrasesOf([[0, 0], [100, 5], [300, 0], [350, 6], [900, 0], [1400, 2]], 1700), [[100, 900], [1400, 1700]]);
     const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'media', 'talk.json'), 'utf8'));
-    assert.equal(data.head.length, 384);
+    assert.equal(data.head.length, 768);
     for (let left = 300; left <= 9000; left += 100) {
         let rest = left;
         let last = null;
@@ -80,4 +80,13 @@ test('talking footage: phrases split at pauses, and any phrase length can be cov
         }
         assert.ok(rest <= 300 && rest > -200, `${left} ms leaves ${Math.round(rest)}`);
     }
+    // Over a short conversation, replies start in all four takes.
+    let used = [];
+    const takes = [2400, 3100, 1800, 2700, 3600, 2100, 2900, 1500].map((ms) => {
+        const { span } = chooseSpan(data, ms, 0, null, used);
+        used = [span, ...used].slice(0, 12);
+        return Math.floor(span[0] / 192);
+    });
+    assert.equal(new Set(takes).size, 4, takes.join());
+    assert.ok(takes.every((x, i) => x !== takes[i - 1]), takes.join());
 });
